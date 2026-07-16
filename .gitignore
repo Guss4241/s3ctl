@@ -1,0 +1,34 @@
+# Go
+/bin/
+/dist/
+*.out
+*.test
+coverage.*
+
+# Frontend build artifact embarqué (go:embed). On garde un index.html placeholder
+# tracké pour que `go build` fonctionne sans build frontend ; les assets hashés
+# (régénérés par `make web-build`) ne sont pas commités.
+/internal/web/dist/assets/
+/internal/web/dist/*.map
+
+# Frontend
+/web/node_modules/
+/web/dist/
+/web/.vite/
+
+# Local runtime state
+/data/
+*.jsonl
+config.local.yaml
+config.demo.yaml
+config.ovh.local.yaml
+config.ovhui.yaml
+.env
+.env.local
+.env.ovh
+.env.ovhapi
+
+# Editor / OS
+.DS_Store
+.idea/
+.vscode/

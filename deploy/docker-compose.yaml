@@ -1,0 +1,23 @@
+# Stack locale de développement / tests d'intégration.
+# MinIO fournit une cible S3-compatible stable (proche AWS) pour valider s3svc
+# et le flux apply AVANT de toucher OVH. Cf. `make minio-up` / `make test-integration`.
+services:
+  minio:
+    image: minio/minio:latest
+    command: server /data --console-address ":9001"
+    ports:
+      - "9000:9000" # API S3
+      - "9001:9001" # console web
+    environment:
+      MINIO_ROOT_USER: s3ctl
+      MINIO_ROOT_PASSWORD: s3ctl-dev-secret
+    volumes:
+      - minio-data:/data
+    healthcheck:
+      test: ["CMD", "mc", "ready", "local"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+volumes:
+  minio-data:

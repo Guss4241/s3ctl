@@ -1,0 +1,48 @@
+# Exemple de configuration s3ctl.
+# AUCUN secret ici : uniquement des références à des variables d'environnement
+# (champs *Env). Les valeurs réelles sont injectées via K8s Secrets / Vault.
+
+server:
+  addr: ":8080"          # surchargable par S3CTL_ADDR
+
+auth:                     # authentification locale (MVP)
+  username: "admin"
+  passwordEnv: "S3CTL_ADMIN_PASSWORD"
+
+session:
+  secretEnv: "S3CTL_SESSION_SECRET"   # secret de signature des cookies
+
+git:                      # dépôt déclaratif de l'état désiré
+  repoUrl: "https://github.com/mon-org/s3-acls.git"
+  branch: "main"
+  tokenEnv: "S3CTL_GIT_TOKEN"         # optionnel (repo public)
+  cacheDir: "/var/lib/s3ctl/repo"
+
+accounts:
+  - id: "ovh-gra"                     # clé logique (= répertoire dans le repo)
+    endpoint: "https://s3.gra.io.cloud.ovh.net"
+    region: "gra"
+    pathStyle: true                   # obligatoire pour OVH/MinIO
+    accessKeyEnv: "OVH_GRA_ACCESS_KEY"
+    secretKeyEnv: "OVH_GRA_SECRET_KEY"
+    normalize:                        # défauts conservateurs
+      foldWildcardPrincipal: false
+      ignoreSid: false
+      ignoreCorsId: false
+
+  - id: "minio-local"                 # cible de dev/tests
+    type: "s3"                        # défaut
+    endpoint: "http://127.0.0.1:9000"
+    region: "us-east-1"
+    pathStyle: true
+    insecureSkipVerify: false
+    accessKeyEnv: "MINIO_ACCESS_KEY"
+    secretKeyEnv: "MINIO_SECRET_KEY"
+
+  - id: "ovh-bluspark"                # Object Storage OVH standard : user policies via l'API OVH
+    type: "ovhapi"                    # cibles = utilisateurs (pas de bucket policy S3 sur cette offre)
+    endpointApi: "ovh-eu"
+    serviceName: "1806463365932950"   # ID projet Public Cloud
+    appKeyEnv: "OVH_APPLICATION_KEY"
+    appSecretEnv: "OVH_APPLICATION_SECRET"
+    consumerKeyEnv: "OVH_CONSUMER_KEY"
