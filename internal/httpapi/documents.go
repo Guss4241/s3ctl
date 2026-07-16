@@ -116,6 +116,7 @@ func (s *Server) handleDrift(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	target := r.PathValue("target")
+	s.freshenGit(r.Context())
 	opts := p.NormalizeOptions()
 	result := make(map[string]model.DriftResult, len(p.Kinds()))
 	for _, kind := range p.Kinds() {

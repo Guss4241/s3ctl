@@ -29,11 +29,21 @@ type Providers interface {
 type Git interface {
 	Enabled() bool
 	Pull(ctx context.Context) (string, error)
+	EnsureFresh(ctx context.Context) error
 	Head() (string, error)
 	ReadDesired(account, group, target string, kind model.Kind) ([]byte, bool, error)
 	ListManaged() ([]gitsvc.ManagedTarget, error)
 	SaveDesired(ctx context.Context, account, group, target string, kind model.Kind, doc []byte, branch, message string, openPR bool, prTitle, prBody string) (gitsvc.SaveResult, error)
 	SaveMany(ctx context.Context, files []gitsvc.DesiredFile, branch, message string, openPR bool, prTitle, prBody string) (gitsvc.SaveResult, error)
+}
+
+// freshenGit déclenche un pull paresseux (TTL) avant un calcul de drift.
+// Best-effort : une erreur est loggée mais n'interrompt pas la requête — on
+// retombe sur l'état du clone local.
+func (s *Server) freshenGit(ctx context.Context) {
+	if err := s.git.EnsureFresh(ctx); err != nil {
+		log.Printf("git: auto-pull échoué (on continue sur le cache): %v", err)
+	}
 }
 
 // Server porte les dépendances et construit le handler HTTP.

@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"sync"
+	"time"
 
 	"github.com/go-git/go-git/v5"
 	"github.com/go-git/go-git/v5/plumbing"
@@ -28,15 +29,24 @@ type Repo struct {
 	provider    string
 	owner       string
 	repoName    string
+	pullTTL     time.Duration
 
-	mu   sync.Mutex
-	repo *git.Repository
+	mu       sync.Mutex
+	repo     *git.Repository
+	lastPull time.Time
 }
 
 // NewRepo construit un Repo depuis la config git. Si aucun repoUrl n'est
 // configuré, le Repo est « désactivé » : les lectures renvoient simplement
 // « absent » (mode injection inline uniquement).
 func NewRepo(cfg config.GitConfig) *Repo {
+	// TTL de l'auto-pull paresseux : 0 => défaut 10 min ; négatif => désactivé.
+	ttl := 10 * time.Minute
+	if cfg.PullTTLSeconds < 0 {
+		ttl = 0
+	} else if cfg.PullTTLSeconds > 0 {
+		ttl = time.Duration(cfg.PullTTLSeconds) * time.Second
+	}
 	return &Repo{
 		url:         cfg.RepoURL,
 		branch:      cfg.Branch,
@@ -48,6 +58,7 @@ func NewRepo(cfg config.GitConfig) *Repo {
 		provider:    cfg.Provider,
 		owner:       cfg.RepoOwner,
 		repoName:    cfg.RepoName,
+		pullTTL:     ttl,
 	}
 }
 
@@ -95,6 +106,7 @@ func (r *Repo) ensureLocked(ctx context.Context) error {
 		return fmt.Errorf("clone %s: %w", r.url, err)
 	}
 	r.repo = repo
+	r.lastPull = time.Now() // clone frais : pas besoin de pull immédiat
 	return nil
 }
 
@@ -105,6 +117,11 @@ func (r *Repo) Pull(ctx context.Context) (headSHA string, err error) {
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	return r.pullLocked(ctx)
+}
+
+// pullLocked exécute le pull en supposant le mutex déjà pris. Met à jour lastPull.
+func (r *Repo) pullLocked(ctx context.Context) (string, error) {
 	if err := r.ensureLocked(ctx); err != nil {
 		return "", err
 	}
@@ -120,7 +137,28 @@ func (r *Repo) Pull(ctx context.Context) (headSHA string, err error) {
 	if err != nil && !errors.Is(err, git.NoErrAlreadyUpToDate) {
 		return "", fmt.Errorf("pull: %w", err)
 	}
+	r.lastPull = time.Now()
 	return r.headLocked()
+}
+
+// EnsureFresh pull le dépôt si le dernier pull date de plus que le TTL configuré
+// (pull paresseux avant un calcul de drift). No-op si désactivé (TTL<=0) ou si le
+// dernier pull est récent. Best-effort côté appelant : une erreur réseau ne doit
+// pas bloquer l'affichage — on retombe alors sur le cache local.
+func (r *Repo) EnsureFresh(ctx context.Context) error {
+	if !r.enabled || r.pullTTL <= 0 {
+		return nil
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if err := r.ensureLocked(ctx); err != nil {
+		return err
+	}
+	if !r.lastPull.IsZero() && time.Since(r.lastPull) < r.pullTTL {
+		return nil
+	}
+	_, err := r.pullLocked(ctx)
+	return err
 }
 
 // Head renvoie le SHA de HEAD du clone local.

@@ -55,6 +55,7 @@ func (s *Server) handleOverview(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadGateway, "ListTargets: "+err.Error())
 		return
 	}
+	s.freshenGit(r.Context())
 
 	items := make([]overviewItem, len(targets))
 	sem := make(chan struct{}, overviewConcurrency)

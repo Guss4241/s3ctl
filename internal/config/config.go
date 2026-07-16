@@ -48,6 +48,11 @@ type GitConfig struct {
 	TokenEnv string `yaml:"tokenEnv"`
 	CacheDir string `yaml:"cacheDir"`
 
+	// Auto-pull paresseux : avant un calcul de drift, si le dernier pull date de
+	// plus de PullTTLSeconds, on pull d'abord. 0 = défaut (600s / 10 min).
+	// Négatif = désactivé (refresh manuel uniquement via le bouton ↻).
+	PullTTLSeconds int `yaml:"pullTtlSeconds"`
+
 	// Write-back : signature des commits.
 	AuthorName  string `yaml:"authorName"`
 	AuthorEmail string `yaml:"authorEmail"`
