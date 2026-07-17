@@ -29,4 +29,14 @@ Accès :
   Service de type {{ .Values.service.type }} sur le port {{ .Values.service.port }}.
 {{- end }}
 
+{{- if .Values.config.auth.oidc }}{{- if .Values.config.auth.oidc.enabled }}
+
+🔐 OIDC activé (issuer {{ .Values.config.auth.oidc.issuer }}).
+   Vérifie que le client déclare bien cette redirect URI côté IdP :
+     {{ .Values.config.auth.oidc.redirectUrl }}
+   {{- if .Values.config.auth.oidc.clientSecretEnv }}
+   Le client secret doit être fourni via la clé {{ .Values.config.auth.oidc.clientSecretEnv }} du Secret.
+   {{- end }}
+{{- end }}{{- end }}
+
 Santé : GET /healthz — Version : GET /version

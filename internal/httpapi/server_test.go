@@ -77,8 +77,8 @@ type fakeGit struct {
 }
 
 func (g *fakeGit) Enabled() bool                          { return true }
-func (g *fakeGit) Pull(_ context.Context) (string, error)        { return "deadbeef", nil }
-func (g *fakeGit) EnsureFresh(_ context.Context) error           { return nil }
+func (g *fakeGit) Pull(_ context.Context) (string, error) { return "deadbeef", nil }
+func (g *fakeGit) EnsureFresh(_ context.Context) error    { return nil }
 func (g *fakeGit) Head() (string, error)                  { return "deadbeef", nil }
 func (g *fakeGit) ReadDesired(a, grp, t string, k model.Kind) ([]byte, bool, error) {
 	v, ok := g.desired[a+"/"+grp+"/"+t+"/"+string(k)]

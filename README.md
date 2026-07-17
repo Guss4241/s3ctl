@@ -35,7 +35,7 @@ internal/gitsvc      clone/pull/commit/PR + repo layout convention
 internal/model       canonical types (policy, cors, drift)
 internal/normalize   JSON canonicalization (correctness core) — covered by golden files
 internal/driftengine normalize(live) vs normalize(desired) -> DriftResult + unified diff
-internal/auth        Authenticator (local MVP; OIDC stubbed)
+internal/auth        local auth + OIDC (Authorization Code + PKCE) + signed session cookie
 internal/audit       append-only JSONL journal
 internal/httpapi     router, middleware, REST handlers
 internal/web         embed of the SPA
@@ -115,6 +115,47 @@ the local commit is created and reported.
 A **lazy auto-pull** refreshes the repository before a drift computation when the
 last pull is older than `git.pullTtlSeconds` (default 600 s; `< 0` disables it,
 manual refresh only via the ↻ button).
+
+## Authentication
+
+Two methods, which can run side by side:
+
+- **Local** — a single admin account (`auth.username` + `auth.passwordEnv`),
+  signed session cookie. Enabled by default (`auth.localEnabled: true`).
+- **OIDC** — standard Authorization Code flow with **PKCE**, against any
+  OpenID Connect provider (Keycloak, Dex, Auth0, Google…). The provider is
+  discovered from its `issuer`; the ID token is verified (JWKS signature, `iss`,
+  `aud`, `exp`, `nonce`). No IdP-specific code.
+
+```yaml
+auth:
+  localEnabled: true               # set false for SSO-only (break-glass off)
+  oidc:
+    enabled: true
+    issuer: https://keycloak.example.com/realms/my-realm
+    clientId: s3ctl
+    clientSecretEnv: S3CTL_OIDC_CLIENT_SECRET   # optional: omit for a public (PKCE-only) client
+    redirectUrl: https://s3ctl.example.com/api/auth/oidc/callback
+    scopes: [openid, profile, email]
+    usernameClaim: preferred_username           # default: preferred_username -> email -> sub
+    # Optional authorization gate: if allowedGroups is non-empty, the user must
+    # hold at least one of these groups/roles in groupsClaim.
+    groupsClaim: groups
+    allowedGroups: [s3ctl-admins]
+```
+
+The OIDC endpoints are `GET /api/auth/oidc/login` (starts the flow) and
+`GET /api/auth/oidc/callback` (registered as the redirect URI on the IdP). The
+login flow's `state`/`nonce`/PKCE verifier are held in a short-lived signed
+cookie, so the app stays stateless (multi-replica friendly). Behind TLS, set
+`S3CTL_COOKIE_SECURE=true` (the container image and Helm chart do this by
+default). The SPA renders an SSO button and/or the local form based on
+`GET /api/auth/config`.
+
+**Keycloak quick setup:** create a confidential (or public) client, set the
+redirect URI to `…/api/auth/oidc/callback`, and — if you use `allowedGroups` —
+add a *group membership* (or realm-role) mapper so the `groups` claim lands in
+the ID token.
 
 ## Deployment (Docker & Helm)
 

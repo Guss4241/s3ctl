@@ -22,6 +22,19 @@ config:
   auth:
     username: admin
     passwordEnv: S3CTL_ADMIN_PASSWORD
+    # localEnabled: true          # false => SSO exclusif (exige oidc.enabled)
+    # OIDC (optionnel, tout IdP conforme : Keycloak, Dex, Auth0…). Le
+    # clientSecretEnv (si utilisé) doit être une clé du Secret injecté.
+    # oidc:
+    #   enabled: true
+    #   issuer: https://keycloak.example.com/realms/mon-realm
+    #   clientId: s3ctl
+    #   clientSecretEnv: S3CTL_OIDC_CLIENT_SECRET   # optionnel (client public = PKCE seul)
+    #   redirectUrl: https://s3ctl.example.com/api/auth/oidc/callback
+    #   scopes: [openid, profile, email]
+    #   usernameClaim: preferred_username
+    #   groupsClaim: groups
+    #   allowedGroups: [s3ctl-admins]              # vide = tout utilisateur authentifié
   session:
     secretEnv: S3CTL_SESSION_SECRET
   # Dépôt déclaratif (optionnel). Laisser repoUrl vide = mode inline uniquement.
@@ -72,6 +85,7 @@ secret:
   #   S3CTL_ADMIN_PASSWORD: "change-me"
   #   S3CTL_SESSION_SECRET: "change-me-32-bytes-min"
   #   S3CTL_GIT_TOKEN: "ghp_xxx"
+  #   S3CTL_OIDC_CLIENT_SECRET: "xxx"   # si OIDC en client confidentiel
 
 ## Variables / sources d'env additionnelles.
 extraEnv: []

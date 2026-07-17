@@ -48,45 +48,57 @@ func (s *Server) freshenGit(ctx context.Context) {
 
 // Server porte les dépendances et construit le handler HTTP.
 type Server struct {
-	cfg       *config.Config
-	providers Providers
-	git       Git
-	audit     audit.Recorder
-	authn     auth.Authenticator
-	sessions  *auth.SessionManager
-	secret    []byte // tokens confirm/CSRF (réutilise le secret de session)
-	version   string
-	web       http.Handler
-	now       func() time.Time
+	cfg          *config.Config
+	providers    Providers
+	git          Git
+	audit        audit.Recorder
+	authn        auth.Authenticator
+	sessions     *auth.SessionManager
+	oidc         *auth.OIDCProvider // nil si OIDC désactivé
+	oidcFlow     *auth.FlowCodec    // codec du cookie d'état (si OIDC actif)
+	cookieSecure bool
+	secret       []byte // tokens confirm/CSRF (réutilise le secret de session)
+	version      string
+	web          http.Handler
+	now          func() time.Time
 }
 
 // Deps regroupe les dépendances d'un Server.
 type Deps struct {
-	Config    *config.Config
-	Providers Providers
-	Git       Git
-	Audit     audit.Recorder
-	Authn     auth.Authenticator
-	Sessions  *auth.SessionManager
-	Secret    string
-	Version   string
-	Web       http.Handler // SPA embarquée (optionnelle)
+	Config       *config.Config
+	Providers    Providers
+	Git          Git
+	Audit        audit.Recorder
+	Authn        auth.Authenticator
+	Sessions     *auth.SessionManager
+	OIDC         *auth.OIDCProvider // optionnel
+	CookieSecure bool
+	Secret       string
+	Version      string
+	Web          http.Handler // SPA embarquée (optionnelle)
 }
 
 // NewServer construit le serveur.
 func NewServer(d Deps) *Server {
-	return &Server{
-		cfg:       d.Config,
-		providers: d.Providers,
-		git:       d.Git,
-		audit:     d.Audit,
-		authn:     d.Authn,
-		sessions:  d.Sessions,
-		secret:    []byte(d.Secret),
-		version:   d.Version,
-		web:       d.Web,
-		now:       time.Now,
+	s := &Server{
+		cfg:          d.Config,
+		providers:    d.Providers,
+		git:          d.Git,
+		audit:        d.Audit,
+		authn:        d.Authn,
+		sessions:     d.Sessions,
+		oidc:         d.OIDC,
+		cookieSecure: d.CookieSecure,
+		secret:       []byte(d.Secret),
+		version:      d.Version,
+		web:          d.Web,
+		now:          time.Now,
 	}
+	if d.OIDC != nil {
+		// Cookie d'état du flux OIDC : signé avec le même secret, TTL court.
+		s.oidcFlow = auth.NewFlowCodec(d.Secret, 10*time.Minute)
+	}
+	return s
 }
 
 // ctxKey pour l'identité authentifiée.
@@ -103,8 +115,13 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /version", func(w http.ResponseWriter, _ *http.Request) {
 		writeJSON(w, 200, map[string]string{"version": s.version})
 	})
+	mux.HandleFunc("GET /api/auth/config", s.handleAuthConfig)
 	mux.HandleFunc("POST /api/auth/login", s.handleLogin)
 	mux.HandleFunc("POST /api/auth/logout", s.handleLogout)
+	if s.oidc != nil {
+		mux.HandleFunc("GET /api/auth/oidc/login", s.handleOIDCLogin)
+		mux.HandleFunc("GET /api/auth/oidc/callback", s.handleOIDCCallback)
+	}
 
 	// Protégé (auth requise ; CSRF sur les mutations).
 	prot := func(pattern string, h http.HandlerFunc) { mux.Handle(pattern, s.requireAuth(h)) }

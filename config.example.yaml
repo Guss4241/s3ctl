@@ -5,9 +5,27 @@
 server:
   addr: ":8080"          # surchargable par S3CTL_ADDR
 
-auth:                     # authentification locale (MVP)
+auth:
+  # --- Authentification locale (admin unique) ---
   username: "admin"
   passwordEnv: "S3CTL_ADMIN_PASSWORD"
+  # localEnabled: true      # défaut true. Mettre false pour du SSO exclusif
+  #                         # (nécessite oidc.enabled: true).
+
+  # --- OIDC (optionnel) : tout fournisseur conforme (Keycloak, Dex, Auth0, …) ---
+  # oidc:
+  #   enabled: true
+  #   issuer: "https://keycloak.example.com/realms/mon-realm"   # découverte auto
+  #   clientId: "s3ctl"
+  #   clientSecretEnv: "S3CTL_OIDC_CLIENT_SECRET"   # optionnel : absent = client public (PKCE seul)
+  #   redirectUrl: "https://s3ctl.example.com/api/auth/oidc/callback"
+  #   scopes: [openid, profile, email]              # défaut
+  #   usernameClaim: "preferred_username"           # défaut : preferred_username -> email -> sub
+  #   displayLabel: "Keycloak"                      # libellé du bouton SSO (défaut : dérivé de l'issuer)
+  #   # Autorisation optionnelle : si allowedGroups est non vide, l'utilisateur
+  #   # doit posséder au moins un de ces groupes/rôles dans groupsClaim.
+  #   groupsClaim: "groups"
+  #   allowedGroups: ["s3ctl-admins"]
 
 session:
   secretEnv: "S3CTL_SESSION_SECRET"   # secret de signature des cookies

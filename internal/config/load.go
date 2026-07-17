@@ -62,6 +62,14 @@ func applyDefaults(c *Config) {
 	if c.Git.AuthorEmail == "" {
 		c.Git.AuthorEmail = "s3ctl@localhost"
 	}
+	if c.Auth.OIDC.Enabled {
+		if len(c.Auth.OIDC.Scopes) == 0 {
+			c.Auth.OIDC.Scopes = []string{"openid", "profile", "email"}
+		}
+		if c.Auth.OIDC.GroupsClaim == "" {
+			c.Auth.OIDC.GroupsClaim = "groups"
+		}
+	}
 }
 
 // applyEnvOverlay : quelques réglages non-secrets pilotables par env (pratique en conteneur).
@@ -75,8 +83,17 @@ func applyEnvOverlay(c *Config) {
 // champs `...Env`. Une référence déclarée mais vide en env est une erreur.
 func resolveSecrets(c *Config) error {
 	var err error
-	if c.Auth.Password, err = requireEnv("auth.passwordEnv", c.Auth.PasswordEnv); err != nil {
-		return err
+	// Le mot de passe admin n'est requis que si l'auth locale est active.
+	if c.Auth.LocalOn() {
+		if c.Auth.Password, err = requireEnv("auth.passwordEnv", c.Auth.PasswordEnv); err != nil {
+			return err
+		}
+	}
+	// Client secret OIDC : optionnel (client public = PKCE seul).
+	if c.Auth.OIDC.Enabled && c.Auth.OIDC.ClientSecretEnv != "" {
+		if c.Auth.OIDC.ClientSecret, err = requireEnv("auth.oidc.clientSecretEnv", c.Auth.OIDC.ClientSecretEnv); err != nil {
+			return err
+		}
 	}
 	if c.Session.Secret, err = requireEnv("session.secretEnv", c.Session.SecretEnv); err != nil {
 		return err
@@ -155,6 +172,30 @@ func validate(c *Config) error {
 	}
 	if c.Git.RepoURL != "" && c.Git.CacheDir == "" {
 		return fmt.Errorf("config: git.cacheDir requis quand git.repoUrl est défini")
+	}
+	if err := validateAuth(c); err != nil {
+		return err
+	}
+	return nil
+}
+
+// validateAuth garantit qu'au moins une méthode d'authentification est active et
+// que la config OIDC est complète quand elle est activée.
+func validateAuth(c *Config) error {
+	o := c.Auth.OIDC
+	if !c.Auth.LocalOn() && !o.Enabled {
+		return fmt.Errorf("config: aucune méthode d'authentification active (auth.localEnabled=false et auth.oidc.enabled=false)")
+	}
+	if o.Enabled {
+		if o.Issuer == "" {
+			return fmt.Errorf("config: auth.oidc.issuer requis quand oidc.enabled")
+		}
+		if o.ClientID == "" {
+			return fmt.Errorf("config: auth.oidc.clientId requis quand oidc.enabled")
+		}
+		if o.RedirectURL == "" {
+			return fmt.Errorf("config: auth.oidc.redirectUrl requis quand oidc.enabled")
+		}
 	}
 	return nil
 }

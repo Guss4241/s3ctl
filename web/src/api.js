@@ -39,6 +39,12 @@ export const api = {
   setCSRF(t) {
     csrfToken = t || ''
   },
+  authConfig() {
+    return request('GET', '/api/auth/config')
+  },
+  oidcLoginUrl() {
+    return '/api/auth/oidc/login'
+  },
   async me() {
     const r = await request('GET', '/api/auth/me')
     this.setCSRF(r.csrfToken)

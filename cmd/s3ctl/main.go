@@ -58,21 +58,35 @@ func main() {
 	sessions := auth.NewSessionManager(cfg.Session.Secret, 12*time.Hour, secure)
 	authn := auth.NewLocal(cfg.Auth.Username, cfg.Auth.Password)
 
+	// OIDC (optionnel) : découverte de l'issuer au démarrage.
+	var oidcProvider *auth.OIDCProvider
+	if cfg.Auth.OIDC.Enabled {
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		oidcProvider, err = auth.NewOIDC(ctx, cfg.Auth.OIDC)
+		cancel()
+		if err != nil {
+			log.Fatalf("oidc: %v", err)
+		}
+		log.Printf("auth: OIDC activé (issuer=%s, local=%v)", cfg.Auth.OIDC.Issuer, cfg.Auth.LocalOn())
+	}
+
 	spa, err := web.Handler()
 	if err != nil {
 		log.Printf("web: SPA indisponible (%v) — l'API reste servie", err)
 	}
 
 	srv := httpapi.NewServer(httpapi.Deps{
-		Config:    cfg,
-		Providers: registry,
-		Git:       repo,
-		Audit:     aud,
-		Authn:     authn,
-		Sessions:  sessions,
-		Secret:    cfg.Session.Secret,
-		Version:   version,
-		Web:       spa,
+		Config:       cfg,
+		Providers:    registry,
+		Git:          repo,
+		Audit:        aud,
+		Authn:        authn,
+		Sessions:     sessions,
+		OIDC:         oidcProvider,
+		CookieSecure: secure,
+		Secret:       cfg.Session.Secret,
+		Version:      version,
+		Web:          spa,
 	})
 
 	httpServer := &http.Server{

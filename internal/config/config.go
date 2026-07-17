@@ -9,6 +9,8 @@
 package config
 
 import (
+	"strings"
+
 	"s3ctl/internal/normalize"
 )
 
@@ -26,12 +28,65 @@ type ServerConfig struct {
 	Addr string `yaml:"addr"`
 }
 
-// AuthConfig : authentification locale (MVP). Le mot de passe vient de l'env.
+// AuthConfig : configuration de l'authentification. Deux méthodes cohabitent :
+// - locale (admin unique, mot de passe depuis l'env) ;
+// - OIDC (Authorization Code + PKCE, tout fournisseur conforme : Keycloak, etc.).
 type AuthConfig struct {
 	Username    string `yaml:"username"`
 	PasswordEnv string `yaml:"passwordEnv"`
 
+	// LocalEnabled active le login local (formulaire user/mot de passe).
+	// Absent (nil) = activé par défaut. Mettre `false` pour du SSO exclusif.
+	LocalEnabled *bool `yaml:"localEnabled"`
+
+	// OIDC : optionnel. Activé via oidc.enabled.
+	OIDC OIDCConfig `yaml:"oidc"`
+
 	Password string `yaml:"-"` // résolu depuis l'env, non sérialisé
+}
+
+// LocalOn indique si l'auth locale est active (défaut : oui).
+func (a AuthConfig) LocalOn() bool { return a.LocalEnabled == nil || *a.LocalEnabled }
+
+// OIDCConfig : paramètres du fournisseur OIDC. Générique (discovery par issuer) ;
+// aucun couplage à un IdP particulier. Le client secret vient de l'env.
+type OIDCConfig struct {
+	Enabled     bool     `yaml:"enabled"`
+	Issuer      string   `yaml:"issuer"`   // ex. https://keycloak.example.com/realms/monrealm
+	ClientID    string   `yaml:"clientId"` //
+	RedirectURL string   `yaml:"redirectUrl"`
+	Scopes      []string `yaml:"scopes"` // défaut : [openid, profile, email]
+
+	// ClientSecretEnv : optionnel. Absent = client public (PKCE seul).
+	ClientSecretEnv string `yaml:"clientSecretEnv"`
+
+	// UsernameClaim : claim de l'ID token utilisé comme « actor ».
+	// Défaut : preferred_username, puis email, puis sub.
+	UsernameClaim string `yaml:"usernameClaim"`
+
+	// Autorisation optionnelle par groupe/rôle. Si AllowedGroups est non vide,
+	// l'utilisateur doit posséder au moins un de ces groupes dans GroupsClaim.
+	GroupsClaim   string   `yaml:"groupsClaim"`   // défaut : groups
+	AllowedGroups []string `yaml:"allowedGroups"` // vide = aucun filtre
+
+	// DisplayLabel : libellé optionnel du bouton SSO. Vide = dérivé de l'issuer.
+	DisplayLabel string `yaml:"displayLabel"`
+
+	ClientSecret string `yaml:"-"` // résolu depuis l'env
+}
+
+// DisplayName renvoie un libellé lisible pour le bouton SSO : le displayLabel
+// configuré, sinon le dernier segment de l'issuer (ex. le realm Keycloak), sinon
+// une valeur générique.
+func (o OIDCConfig) DisplayName() string {
+	if o.DisplayLabel != "" {
+		return o.DisplayLabel
+	}
+	trimmed := strings.TrimRight(o.Issuer, "/")
+	if i := strings.LastIndex(trimmed, "/"); i >= 0 && i < len(trimmed)-1 {
+		return trimmed[i+1:]
+	}
+	return "SSO"
 }
 
 // SessionConfig : secret de signature des cookies de session.
