@@ -1,115 +1,127 @@
 # s3ctl
 
-Plan de contrôle **GitOps** pour les *bucket policies* (JSON) et la configuration **CORS** de buckets
-S3-compatibles (OVH Object Storage, MinIO, AWS S3). Binaire Go unique servant une SPA Vue 3.
+A **GitOps** control plane for S3 **bucket policies** (JSON) and **CORS**
+configuration on S3-compatible object storage (OVH Object Storage, MinIO, AWS
+S3). A single Go binary serving an embedded Vue 3 SPA.
 
-L'UI OVHcloud est incomplète pour la gestion fine des droits : `s3ctl` permet de
-1. **éditer/injecter** un JSON de policy ou de CORS et l'appliquer à un bucket live **après diff + confirmation** ;
-2. **synchroniser** l'état désiré depuis un dépôt git déclaratif et **y réécrire** (commit + PR) ;
-3. afficher le **drift** entre l'état git (désiré) et le live (API S3).
+The OVHcloud UI is limited for fine-grained access management, so `s3ctl` lets
+you:
 
-Outil **générique / multi-compte**. Aucun secret n'est stocké : clés S3 et token git sont injectés
-par l'environnement (K8s Secrets / Vault en amont).
+1. **edit/inject** a policy or CORS JSON document and apply it to a live bucket
+   **after a diff + confirmation**;
+2. **synchronize** the desired state from a declarative git repository and
+   **write back** to it (commit + PR);
+3. show the **drift** between the git state (desired) and the live state (S3 API).
 
-## Statut
+A **generic / multi-account** tool. No secret is ever stored: S3 keys and the git
+token are injected from the environment (Kubernetes Secrets / Vault upstream).
 
-En cours de développement (MVP). Voir le plan :
-`~/.claude/plans/j-aimerai-creer-une-application-binary-wombat.md`.
+## Status
+
+Under active development (MVP). See the plan in the project notes.
 
 ## Architecture
 
-Binaire Go unique. SPA Vue (embarquée via `go:embed`) ↔ API HTTP/JSON (cookie de session) ↔ services
-internes. Deux systèmes externes : l'endpoint S3 et le remote git. Pas de base de données (audit en
-JSONL append-only).
+Single Go binary. The Vue SPA (embedded via `go:embed`) talks to an HTTP/JSON API
+(session cookie) which drives internal services. Only two external systems: the
+S3 endpoint and the git remote. No database (the audit trail is append-only
+JSONL).
 
 ```
-cmd/s3ctl            point d'entrée
-internal/config      chargement config YAML + overlay env, résolution des secrets
-internal/s3svc       client S3 multi-compte (endpoint + path-style), Get/Put/Delete Policy & CORS
-internal/gitsvc      clone/pull/commit/PR + convention de layout du repo
-internal/model       types canoniques (policy, cors, drift)
-internal/normalize   canonicalisation JSON (cœur de correction) — testé par golden files
-internal/driftengine normalize(live) vs normalize(desired) -> DriftResult + diff unifié
-internal/auth        Authenticator (local MVP ; OIDC en stub)
-internal/audit       journal JSONL append-only
-internal/httpapi     router, middleware, handlers REST
-internal/web         embed de la SPA
-web/                 source Vue 3 + Vite (build séparé -> internal/web/dist)
+cmd/s3ctl            entry point
+internal/config      YAML config loading + env overlay, secret resolution
+internal/s3svc       multi-account S3 client (endpoint + path-style), Get/Put/Delete Policy & CORS
+internal/gitsvc      clone/pull/commit/PR + repo layout convention
+internal/model       canonical types (policy, cors, drift)
+internal/normalize   JSON canonicalization (correctness core) — covered by golden files
+internal/driftengine normalize(live) vs normalize(desired) -> DriftResult + unified diff
+internal/auth        Authenticator (local MVP; OIDC stubbed)
+internal/audit       append-only JSONL journal
+internal/httpapi     router, middleware, REST handlers
+internal/web         embed of the SPA
+web/                 Vue 3 + Vite source (built separately -> internal/web/dist)
 ```
 
-## Développement
+## Development
 
-Prérequis : **Go >= 1.24** (contrainte de l'AWS SDK v2). Si le `go` du système est
-plus ancien, installer une toolchain en espace utilisateur dans `~/go-sdk/go` — le
-Makefile la détecte automatiquement.
+Prerequisites: **Go >= 1.24** (AWS SDK v2 constraint). If your system `go` is
+older, install a user-space toolchain in `~/go-sdk/go` — the Makefile detects it
+automatically. **Node.js >= 20** is needed to build the SPA.
 
 ```bash
-make web-build        # build la SPA Vue -> internal/web/dist (à faire avant make build)
-make build            # build binaire (embarque internal/web/dist via go:embed)
-make test             # tests unitaires (normaliseur, etc.) — zéro dépendance externe
-make test-integration # tests d'intégration contre MinIO (tag `integration`)
-make minio-up         # lance MinIO local (docker compose)
-make run              # lance le serveur en local
+make web-build        # build the Vue SPA -> internal/web/dist (run before make build)
+make build            # build the binary (embeds internal/web/dist via go:embed)
+make test             # unit tests (normalizer, etc.) — zero external dependencies
+make test-integration # integration tests against MinIO (build tag `integration`)
+make minio-up         # spin up local MinIO (docker compose)
+make run              # run the server locally
 ```
 
-Ordre : **`make web-build` puis `make build`** (le binaire embarque `internal/web/dist`).
-Le `Dockerfile` multi-stage enchaîne les deux automatiquement. En dev frontend,
-`cd web && npm run dev` sert la SPA sur :5173 et proxifie `/api` vers le binaire Go (:8080).
+Order: **`make web-build` then `make build`** (the binary embeds
+`internal/web/dist`). The multi-stage `Dockerfile` chains both automatically. For
+frontend work, `cd web && npm run dev` serves the SPA on `:5173` and proxies
+`/api` to the Go binary (`:8080`).
 
-L'UI (login, sélection compte/bucket, vue drift + diff colorisé, éditeur JSON,
-application avec modale de confirmation) est servie par le binaire à la racine `/`.
+The UI (login, account/bucket selection, drift view with colored diff, JSON
+editor, apply with a confirmation modal) is served by the binary at the root `/`.
 
 ## Backends (providers)
 
-Un compte a un `type` qui détermine le backend et le modèle de cibles :
+An account has a `type` that determines the backend and the target model:
 
-| type | backend | cibles (`group`) | objets (`kind`) | suppression |
+| type | backend | targets (`group`) | objects (`kind`) | delete |
 |---|---|---|---|---|
-| `s3` (défaut) | S3-compatible (AWS, MinIO, OVH High Performance) | **buckets** | policy + cors | oui |
-| `ovhapi` | API OVH Public Cloud | **utilisateurs** (par nom lisible) | policy | non (l'API OVH ne le permet pas) |
+| `s3` (default) | S3-compatible (AWS, MinIO, OVH High Performance) | **buckets** | policy + cors | yes |
+| `ovhapi` | OVH Public Cloud API | **users** (by human-readable name) | policy | no (the OVH API doesn't allow it) |
 
-⚠️ **OVH standard** : l'offre Object Storage standard d'OVH n'implémente pas les bucket policies S3
-(`GetBucketPolicy` → 501). Les droits s'y gèrent par des *user access policies* attachées aux
-utilisateurs via l'API OVH (`type: ovhapi`). L'UI adapte automatiquement cibles/objets/actions au type.
+⚠️ **OVH standard**: OVH's standard Object Storage offering does not implement S3
+bucket policies (`GetBucketPolicy` → 501). Access there is managed through *user
+access policies* attached to users via the OVH API (`type: ovhapi`). The UI
+adapts targets/objects/actions to the account type automatically.
 
-## Convention du dépôt déclaratif (état désiré)
+## Declarative repository convention (desired state)
 
-Le segment `<group>` dépend du provider (`buckets` pour s3, `users` pour ovhapi) :
+The `<group>` segment depends on the provider (`buckets` for s3, `users` for
+ovhapi):
 
 ```
 <repo>/accounts/<accountID>/<group>/<target>/policy.json
-                                             /cors.json          # s3 uniquement
+                                             /cors.json          # s3 only
 ```
 
-Exemples :
+Examples:
 
 ```
-accounts/aws-prod/buckets/assets-prod/policy.json       # bucket policy S3
+accounts/aws-prod/buckets/assets-prod/policy.json       # S3 bucket policy
 accounts/aws-prod/buckets/assets-prod/cors.json         # CORS
-accounts/ovh-bluspark/users/bluspark-prod/policy.json   # user access policy OVH
+accounts/ovh-bluspark/users/bluspark-prod/policy.json   # OVH user access policy
 ```
 
-`accountID` est une **clé logique** ; le mapping `accountID -> {type, endpoint/serviceName, refs de creds}`
-vit dans la config de l'app, jamais dans le repo. Pour `ovhapi`, `<target>` est le **nom lisible** de
-l'utilisateur (description OVH), mappé en interne vers son userId. **Un fichier absent = non géré**
-(jamais « supprimer ») : la suppression est une action explicite.
+`accountID` is a **logical key**; the mapping
+`accountID -> {type, endpoint/serviceName, credential refs}` lives in the app
+config, never in the repo. For `ovhapi`, `<target>` is the user's
+**human-readable name** (OVH description), mapped internally to its userId.
+**A missing file = unmanaged** (never "delete"): deletion is an explicit action.
 
-## Write-back git
+## Git write-back
 
-Depuis l'UI (« Enregistrer le live → git » / « l'éditeur → git »), s3ctl écrit le document dans le dépôt
-sur une **branche dédiée** (`s3ctl/<compte>-<group>-<target>-<kind>-<ts>`), commit, puis **push** +
-ouverture de **PR** best-effort si `git.provider: github` (+ `repoOwner`/`repoName` ou déduits de
-`repoUrl`) et un token sont configurés. Sans remote/provider, le commit local est créé et rapporté.
+From the UI ("Save live → git" / "editor → git"), s3ctl writes the document into
+the repository on a **dedicated branch**
+(`s3ctl/<account>-<group>-<target>-<kind>-<ts>`), commits, then **pushes** and
+opens a **PR** best-effort when `git.provider: github` (+ `repoOwner`/`repoName`,
+or derived from `repoUrl`) and a token are configured. Without a remote/provider,
+the local commit is created and reported.
 
-Un **auto-pull paresseux** rafraîchit le dépôt avant un calcul de drift si le dernier pull date de plus
-de `git.pullTtlSeconds` (défaut 600 s ; `< 0` = désactivé, refresh manuel seulement via le bouton ↻).
+A **lazy auto-pull** refreshes the repository before a drift computation when the
+last pull is older than `git.pullTtlSeconds` (default 600 s; `< 0` disables it,
+manual refresh only via the ↻ button).
 
-## Déploiement (Docker & Helm)
+## Deployment (Docker & Helm)
 
-### Image conteneur
+### Container image
 
-Dockerfile multi-stage (`deploy/docker/Dockerfile`) : build SPA (Node) → build Go (embed) → runtime
-**distroless non-root**. Build depuis la racine du repo :
+Multi-stage Dockerfile (`deploy/docker/Dockerfile`): build the SPA (Node) → build
+Go (embed) → **distroless non-root** runtime. Build from the repository root:
 
 ```bash
 docker build -f deploy/docker/Dockerfile -t s3ctl:dev .
@@ -118,15 +130,17 @@ docker run --rm -p 8080:8080 \
   -e S3CTL_ADMIN_PASSWORD=… -e S3CTL_SESSION_SECRET=… s3ctl:dev
 ```
 
-Config attendue en `/etc/s3ctl/config.yaml` (`S3CTL_CONFIG`) ; audit + cache git écrits sous `/data`
-(`S3CTL_AUDIT_LOG`). Santé : `GET /healthz`. Version : `GET /version`.
+The config is expected at `/etc/s3ctl/config.yaml` (`S3CTL_CONFIG`); the audit log
+and git cache are written under `/data` (`S3CTL_AUDIT_LOG`). Health: `GET
+/healthz`. Version: `GET /version`.
 
-### Chart Helm
+### Helm chart
 
-Chart autonome sous `deploy/helm/s3ctl` (compatible ArgoCD). La config s3ctl est rendue dans un
-**ConfigMap** (`values.config`) ; les **secrets** (mots de passe, token git, clés OVH/S3) sont injectés
-via `envFrom` depuis un **Secret existant** (recommandé : Vault / External Secrets) dont les clés
-correspondent aux `*Env` de la config :
+Self-contained chart under `deploy/helm/s3ctl` (ArgoCD-compatible). The s3ctl
+config is rendered into a **ConfigMap** (`values.config`); **secrets** (admin
+password, git token, OVH/S3 keys) are injected via `envFrom` from an **existing
+Secret** (recommended: Vault / External Secrets) whose keys match the `*Env`
+fields of the config:
 
 ```bash
 helm install s3ctl deploy/helm/s3ctl \
@@ -135,6 +149,16 @@ helm install s3ctl deploy/helm/s3ctl \
   --set secret.existingSecret=s3ctl-secrets
 ```
 
-Points notables : pas de **limit CPU** (limite mémoire uniquement), `readOnlyRootFilesystem`, volume
-`/data` en `emptyDir` par défaut (`persistence.enabled` pour un PVC), Ingress/HPA optionnels. Voir
-`deploy/helm/s3ctl/values.yaml`.
+Notable choices: no **CPU limit** (memory limit only), `readOnlyRootFilesystem`,
+a `/data` volume as `emptyDir` by default (`persistence.enabled` for a PVC),
+optional Ingress/HPA. See `deploy/helm/s3ctl/values.yaml`.
+
+## Contributing
+
+Contributions are welcome! Please read [CONTRIBUTING.md](CONTRIBUTING.md) and our
+[Code of Conduct](CODE_OF_CONDUCT.md). To report a security issue, follow
+[SECURITY.md](SECURITY.md) — do not open a public issue.
+
+## License
+
+Released under the [MIT License](LICENSE).
