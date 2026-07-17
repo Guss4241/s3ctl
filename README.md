@@ -100,3 +100,41 @@ Depuis l'UI (« Enregistrer le live → git » / « l'éditeur → git »), s3ct
 sur une **branche dédiée** (`s3ctl/<compte>-<group>-<target>-<kind>-<ts>`), commit, puis **push** +
 ouverture de **PR** best-effort si `git.provider: github` (+ `repoOwner`/`repoName` ou déduits de
 `repoUrl`) et un token sont configurés. Sans remote/provider, le commit local est créé et rapporté.
+
+Un **auto-pull paresseux** rafraîchit le dépôt avant un calcul de drift si le dernier pull date de plus
+de `git.pullTtlSeconds` (défaut 600 s ; `< 0` = désactivé, refresh manuel seulement via le bouton ↻).
+
+## Déploiement (Docker & Helm)
+
+### Image conteneur
+
+Dockerfile multi-stage (`deploy/docker/Dockerfile`) : build SPA (Node) → build Go (embed) → runtime
+**distroless non-root**. Build depuis la racine du repo :
+
+```bash
+docker build -f deploy/docker/Dockerfile -t s3ctl:dev .
+docker run --rm -p 8080:8080 \
+  -v $PWD/config.yaml:/etc/s3ctl/config.yaml:ro --tmpfs /data:rw,mode=1777 \
+  -e S3CTL_ADMIN_PASSWORD=… -e S3CTL_SESSION_SECRET=… s3ctl:dev
+```
+
+Config attendue en `/etc/s3ctl/config.yaml` (`S3CTL_CONFIG`) ; audit + cache git écrits sous `/data`
+(`S3CTL_AUDIT_LOG`). Santé : `GET /healthz`. Version : `GET /version`.
+
+### Chart Helm
+
+Chart autonome sous `deploy/helm/s3ctl` (compatible ArgoCD). La config s3ctl est rendue dans un
+**ConfigMap** (`values.config`) ; les **secrets** (mots de passe, token git, clés OVH/S3) sont injectés
+via `envFrom` depuis un **Secret existant** (recommandé : Vault / External Secrets) dont les clés
+correspondent aux `*Env` de la config :
+
+```bash
+helm install s3ctl deploy/helm/s3ctl \
+  --set-json 'config.accounts=[{"id":"ovh-prod","type":"ovhapi","endpointApi":"ovh-eu","serviceName":"…","appKeyEnv":"OVH_APPLICATION_KEY","appSecretEnv":"OVH_APPLICATION_SECRET","consumerKeyEnv":"OVH_CONSUMER_KEY"}]' \
+  --set config.git.repoUrl=https://github.com/org/policies-repo \
+  --set secret.existingSecret=s3ctl-secrets
+```
+
+Points notables : pas de **limit CPU** (limite mémoire uniquement), `readOnlyRootFilesystem`, volume
+`/data` en `emptyDir` par défaut (`persistence.enabled` pour un PVC), Ingress/HPA optionnels. Voir
+`deploy/helm/s3ctl/values.yaml`.

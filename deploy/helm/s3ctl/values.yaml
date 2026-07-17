@@ -1,0 +1,164 @@
+## Valeurs par défaut de la chart s3ctl.
+
+replicaCount: 1
+
+image:
+  repository: ghcr.io/guss4241/s3ctl
+  tag: ""            # défaut = .Chart.AppVersion
+  pullPolicy: IfNotPresent
+imagePullSecrets: []
+
+nameOverride: ""
+fullnameOverride: ""
+
+## ─────────────────────────────────────────────────────────────────────────
+## Configuration s3ctl (rendue telle quelle dans un ConfigMap monté en /etc/s3ctl/config.yaml).
+## ⚠️ Ne mettre AUCUN secret ici : uniquement des *Env pointant vers des variables
+## d'environnement, injectées via `secret` / `extraEnvFrom` (cf. plus bas).
+## ─────────────────────────────────────────────────────────────────────────
+config:
+  server:
+    addr: ":8080"
+  auth:
+    username: admin
+    passwordEnv: S3CTL_ADMIN_PASSWORD
+  session:
+    secretEnv: S3CTL_SESSION_SECRET
+  # Dépôt déclaratif (optionnel). Laisser repoUrl vide = mode inline uniquement.
+  git:
+    repoUrl: ""
+    branch: main
+    provider: ""          # "" | github
+    repoOwner: ""
+    repoName: ""
+    tokenEnv: S3CTL_GIT_TOKEN
+    cacheDir: /data/repo-cache   # doit être sous dataDir (volume inscriptible)
+    authorName: s3ctl
+    authorEmail: s3ctl@example.com
+    pullTtlSeconds: 600          # auto-pull paresseux avant drift ; <0 = désactivé
+  # Comptes gérés. Les *Env référencent des clés du Secret (cf. `secret`).
+  accounts: []
+  #  - id: ovh-prod
+  #    type: ovhapi
+  #    endpointApi: ovh-eu
+  #    serviceName: "xxxxxxxxxxxx"
+  #    appKeyEnv: OVH_APPLICATION_KEY
+  #    appSecretEnv: OVH_APPLICATION_SECRET
+  #    consumerKeyEnv: OVH_CONSUMER_KEY
+  #  - id: aws-prod
+  #    type: s3
+  #    endpoint: https://s3.example.com
+  #    region: eu-west-1
+  #    pathStyle: true
+  #    accessKeyEnv: AWS_ACCESS_KEY_ID
+  #    secretKeyEnv: AWS_SECRET_ACCESS_KEY
+
+## Chemins runtime (montés sur le volume `data`).
+dataDir: /data
+auditLog: /data/audit.jsonl
+cookieSecure: true
+
+## ─────────────────────────────────────────────────────────────────────────
+## Secrets. Recommandé : référencer un Secret existant géré par Vault / External
+## Secrets, dont les CLÉS correspondent aux noms des *Env de `config`
+## (S3CTL_ADMIN_PASSWORD, S3CTL_SESSION_SECRET, S3CTL_GIT_TOKEN, OVH_*, AWS_*…).
+## ─────────────────────────────────────────────────────────────────────────
+secret:
+  # existingSecret : nom d'un Secret déjà présent (injecté via envFrom).
+  existingSecret: ""
+  # create=true : la chart crée un Secret depuis `data` (déconseillé en prod).
+  create: false
+  data: {}
+  #   S3CTL_ADMIN_PASSWORD: "change-me"
+  #   S3CTL_SESSION_SECRET: "change-me-32-bytes-min"
+  #   S3CTL_GIT_TOKEN: "ghp_xxx"
+
+## Variables / sources d'env additionnelles.
+extraEnv: []
+extraEnvFrom: []
+#  - secretRef:
+#      name: s3ctl-extra
+
+service:
+  type: ClusterIP
+  port: 8080
+  annotations: {}
+
+ingress:
+  enabled: false
+  className: ""
+  annotations: {}
+  hosts:
+    - host: s3ctl.example.com
+      paths:
+        - path: /
+          pathType: Prefix
+  tls: []
+  #  - secretName: s3ctl-tls
+  #    hosts: [s3ctl.example.com]
+
+## Persistance du volume `data` (audit + cache git). Si désactivé => emptyDir
+## (audit et cache repartent de zéro à chaque redémarrage — acceptable, le cache
+## git est re-cloné et l'audit peut être exporté ailleurs).
+persistence:
+  enabled: false
+  storageClass: ""
+  accessModes:
+    - ReadWriteOnce
+  size: 1Gi
+  existingClaim: ""
+
+## Ressources. Convention : PAS de limit CPU (évite le throttling), limit mémoire OK.
+resources:
+  requests:
+    cpu: 25m
+    memory: 64Mi
+  limits:
+    memory: 256Mi
+
+autoscaling:
+  enabled: false
+  minReplicas: 1
+  maxReplicas: 3
+  targetCPUUtilizationPercentage: 80
+
+serviceAccount:
+  create: true
+  name: ""
+  annotations: {}
+
+podAnnotations: {}
+podLabels: {}
+
+podSecurityContext:
+  runAsNonRoot: true
+  runAsUser: 65532
+  runAsGroup: 65532
+  fsGroup: 65532
+  seccompProfile:
+    type: RuntimeDefault
+
+securityContext:
+  allowPrivilegeEscalation: false
+  readOnlyRootFilesystem: true
+  runAsNonRoot: true
+  runAsUser: 65532
+  capabilities:
+    drop: [ALL]
+
+livenessProbe:
+  httpGet:
+    path: /healthz
+    port: http
+  initialDelaySeconds: 5
+  periodSeconds: 15
+readinessProbe:
+  httpGet:
+    path: /healthz
+    port: http
+  initialDelaySeconds: 3
+  periodSeconds: 10
+
+nodeSelector: {}
+tolerations: []
+affinity: {}

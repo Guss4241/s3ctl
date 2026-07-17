@@ -1,0 +1,20 @@
+apiVersion: v2
+name: s3ctl
+description: |
+  Plan de contrôle GitOps (UI) pour les policies/CORS de buckets S3 et les
+  user access policies OVH Object Storage : drift live↔git, apply avec
+  confirmation, sync git (commit/branche/PR). Binaire Go unique + SPA embarquée.
+type: application
+version: 0.1.0
+appVersion: "0.1.0"
+home: https://github.com/Guss4241/s3ctl
+sources:
+  - https://github.com/Guss4241/s3ctl
+keywords:
+  - s3
+  - ovh
+  - object-storage
+  - acl
+  - gitops
+maintainers:
+  - name: Guss4241

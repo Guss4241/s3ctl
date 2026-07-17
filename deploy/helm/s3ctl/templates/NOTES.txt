@@ -1,0 +1,32 @@
+s3ctl « {{ include "s3ctl.fullname" . }} » est déployé (namespace {{ .Release.Namespace }}).
+
+Image : {{ .Values.image.repository }}:{{ .Values.image.tag | default .Chart.AppVersion }}
+Comptes configurés : {{ len .Values.config.accounts }}
+
+{{- if not (or .Values.secret.existingSecret .Values.secret.create) }}
+
+⚠️  AUCUN Secret n'est injecté. s3ctl a besoin, via env, d'au moins :
+    - {{ .Values.config.auth.passwordEnv }} (mot de passe admin)
+    - {{ .Values.config.session.secretEnv }} (clé de session)
+    {{- if .Values.config.git.repoUrl }}
+    - {{ .Values.config.git.tokenEnv }} (token git)
+    {{- end }}
+    + les clés de chaque compte (OVH_* / AWS_*).
+    Fournis un Secret existant via `secret.existingSecret` (recommandé : Vault /
+    External Secrets), ou `secret.create=true` + `secret.data`.
+{{- end }}
+
+Accès :
+{{- if .Values.ingress.enabled }}
+  Ingress :
+  {{- range .Values.ingress.hosts }}
+    http{{ if $.Values.ingress.tls }}s{{ end }}://{{ .host }}
+  {{- end }}
+{{- else if eq .Values.service.type "ClusterIP" }}
+  kubectl -n {{ .Release.Namespace }} port-forward svc/{{ include "s3ctl.fullname" . }} 8080:{{ .Values.service.port }}
+  puis http://localhost:8080
+{{- else }}
+  Service de type {{ .Values.service.type }} sur le port {{ .Values.service.port }}.
+{{- end }}
+
+Santé : GET /healthz — Version : GET /version

@@ -1,0 +1,33 @@
+# VCS / éditeur
+.git
+.gitignore
+.idea
+.vscode
+
+# Artefacts de build
+bin/
+dist/
+web/node_modules/
+web/dist/
+web/.vite/
+internal/web/dist/assets/
+coverage.out
+
+# Secrets & configs locales (ne JAMAIS entrer dans l'image)
+.env
+.env.*
+!.env*.example
+config.local.yaml
+config.demo.yaml
+config.ovhui.yaml
+config.ovh.local.yaml
+config.ovh.*.yaml
+
+# Runtime
+data/
+*.jsonl
+
+# Divers
+*.md
+!README.md
+deploy/docker-compose.yaml
